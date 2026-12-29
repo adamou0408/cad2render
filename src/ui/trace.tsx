@@ -4,6 +4,7 @@ import { bottom, isHorizontal, overlap, right, round, uid } from '../core/geomet
 import { app, useApp } from '../state';
 import { MEP } from '../draw/plan';
 import { images } from '../platform';
+import { SAAS } from '../server';
 import { grayOf, shrink } from '../render';
 import { readTrace, applyTrace, buildTrace, rescale } from '../core/tracing';
 import { tracePrompt } from '../ai';
@@ -134,7 +135,7 @@ export function Trace({ close }: { close: () => void }) {
       <p class="hint">深色是描出來的牆，疊在原圖上。對一下牆有沒有蓋準、門窗有沒有漏，錯的擦掉重畫。</p>
       {rv.notes.map((n, i) => <label class="check" key={i}><input type="checkbox" checked={n.ok} onChange={() => a.update(q => { q.review!.notes[i].ok = !n.ok; })} />{n.text}</label>)}
       <button type="button" class="primary" disabled={!!left} onClick={() => { a.update(q => { q.review!.done = true; }); a.say('核對好了，可以到「配置」頁自動排家具'); }}>{left ? `還有 ${left} 件要看` : '都核對過了'}</button></div>}
-    {b && !img && <p class="note warn">底圖只存在當初上傳的那台裝置；描好的牆都還在。</p>}
+    {b && !img && <p class="note warn">{SAAS ? '底圖讀不到，描好的牆都還在。' : '底圖只存在當初上傳的那台裝置；描好的牆都還在。'}</p>}
     <Tabs label="描圖工具" value={tool} options={TOOLS} onChange={t => { setTool(t); setPt(null); setEnds(null); }} />
     <p class="hint">{HELP[tool]}</p>
     <div class="trace"><svg ref={svg} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.d}`} style={{ width: `${zoom * 100}%` }} onClick={tap}>

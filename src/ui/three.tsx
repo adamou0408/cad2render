@@ -115,7 +115,7 @@ function ShotSheet({ s, img, view, scene, close, peers }: { s: AiShot; img: Blob
     <form class="add" onSubmit={(e: Event) => { e.preventDefault(); if (t.trim()) set(q => { q.issues.push(t.trim()); q.verdict = 'fix'; }); setT(''); }}><input aria-label="自己加一點" placeholder="自己加一點，例如：床型不對" value={t} onInput={(e: Event) => setT((e.target as HTMLInputElement).value)} /><button type="submit">加入</button></form>
     {!!s.issues.length && <><label class="field"><span>修正提示詞</span><textarea rows={6} readOnly value={fixPrompt(s.issues, s.space)} /></label><button type="button" onClick={async () => a.say((await copy(fixPrompt(s.issues, s.space))) ? '已複製修正提示詞' : '請長按文字框全選')}>複製修正提示詞</button></>}
     <div class="btns"><button type="button" disabled={!img || !ref} onClick={() => compare()}>下載並排比較圖</button>{img && peers.map(o => <button type="button" key={o.s.id} onClick={() => compare(o)}>和 {o.s.label} 並排</button>)}{img && <button type="button" onClick={() => saveFile(shotFile(s.no, s.space, s.label), img).catch(e => a.say(err(e)))}>用正式檔名下載</button>}
-      <Confirm ask="確定刪除" onYes={() => { void images.del(keyOf(s)); a.update(q => { q.shots = q.shots!.filter(x => x.id !== s.id); }); close(); }}>刪除</Confirm></div>
+      <Confirm ask="確定刪除" onYes={() => { images.del(keyOf(s)).catch(() => {}); a.update(q => { q.shots = q.shots!.filter(x => x.id !== s.id); }); close(); }}>刪除</Confirm></div>
   </Sheet>;
 }
 

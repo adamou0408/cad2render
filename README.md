@@ -24,7 +24,20 @@ npm run build    # 產出單一檔案 dist/index.html
 
 起始案子是 `src/core/demo.ts` 裡虛構的兩房格局。自己的案子放 `private/home.ts`（整個 `private/` 不進版本控制），要匯出 `homeProject()` 與 `seedImages()`；有這個檔案時，建置會改用它，所以**含這個檔案建出來的 `dist` 不要公開**。
 
+## 雲端版（帳號、工作室、分享）
+
+`server/` 是 Cloudflare Worker：D1 存帳號與案子，R2 存圖片，AI 由伺服器代問並計算每月次數。畫面和個人版共用，用 `--mode saas` 建置，輸出到 `dist-saas`，建置時會排除 `private/`。
+
+```sh
+cp .dev.vars.example .dev.vars   # 填 AUTH_SECRET；AI 要用時再填 ANTHROPIC_API_KEY
+npm run dev:saas                 # 登入碼會印在終端機，不寄信
+```
+
+金鑰一律用 `wrangler secret put` 設定，不寫進 `wrangler.jsonc`。正式環境不要設 `DEV`。存檔時會比對版本，別人先改過就會提示，不會互相蓋掉。
+
 ## 還沒做
+
+- 雲端版的收費、刪除帳號，以及案子很多時分批讀取
 
 - 新的水電、燈具、空調設計圖（目前是把建商點位疊到平面圖上檢查衝突）
 - 自動讀 DWG 點位（目前是手動點，或寫進案子資料）

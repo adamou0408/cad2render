@@ -10,6 +10,8 @@ import { shrink } from '../render';
 import { safe } from '../core/prompt';
 import { Confirm, err, Field, Pick, Section, Sheet, Tabs } from './kit';
 import { Trace } from './trace';
+import { SharePanel, StudioPanel } from './account';
+import { SAAS } from '../server';
 
 const CT: Record<ConstraintType, string> = { locked: '不可動', must: '一定要', ban: '不要', later: '之後再說' };
 
@@ -45,6 +47,7 @@ export function Home({ go }: { go: (t: string) => void }) {
       {/事務所|辦公|商業|廠/.test(p.brief.usage) && <p class="note warn">登記用途不是住宅。當住家使用、變更格局要不要申請，請先問建管單位或管委會，這裡不會替你下合法與否的結論。</p>}
     </Section>
 
+    {SAAS && <SharePanel />}
     <Rules />
 
     <Section title="建商附贈" hint="已附的項目會從預算扣掉。" action={<button type="button" onClick={() => a.update(q => { q.gifts.push({ id: uid('g'), name: '新項目', detail: '', due: '', confirmed: 'unknown' }); })}>新增</button>}>
@@ -69,6 +72,7 @@ export function Home({ go }: { go: (t: string) => void }) {
     <Decisions />
 
     {read && <ReadSheet r={read} close={() => setRead(null)} />}
+    {SAAS && <StudioPanel />}
     {trace && <Trace close={() => setTrace(false)} />}
     {sw && <Switcher close={() => setSw(false)} />}
   </>;

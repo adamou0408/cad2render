@@ -7,6 +7,8 @@ import { Plan } from './ui/plan';
 import { Three } from './ui/three';
 import { Sheets } from './ui/sheets';
 import { Budget } from './ui/budget';
+import { Gate } from './ui/account';
+import { SAAS } from './server';
 
 const TABS = [['home', '案子', 'M4 11l8-7 8 7v9H4z'], ['plan', '配置', 'M4 4h16v16H4zM4 12h8M12 4v10M12 18v2'], ['three', '3D', 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'], ['sheets', '出圖', 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6'], ['budget', '預算', 'M4 6h16v13H4zM4 10h16M15 15h2']] as const;
 type Tab = (typeof TABS)[number][0];
@@ -38,5 +40,5 @@ function Shell() {
   </>;
 }
 
-render(<Shell />, document.getElementById('app')!);
-void app.start();
+render(SAAS ? <Gate><Shell /></Gate> : <Shell />, document.getElementById('app')!);
+if (!SAAS) void app.start();

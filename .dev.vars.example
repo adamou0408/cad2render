@@ -1,0 +1,5 @@
+# 複製成 .dev.vars（不進版本控制）
+DEV=1
+AUTH_SECRET=本機隨便一串夠長的字就好
+ANTHROPIC_API_KEY=
+RESEND_API_KEY=

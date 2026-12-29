@@ -45,3 +45,4 @@ progress{flex:1;height:12px;accent-color:var(--acc)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 a{color:var(--acc)}
 .cmp td,.cmp th{white-space:normal;text-align:left;vertical-align:top}
+.gate{max-width:440px;padding-top:12vh}.gate h1{font-size:24px;text-align:center}.stack{display:flex;flex-direction:column;gap:10px}
