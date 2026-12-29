@@ -65,7 +65,7 @@ export function drawPlan(p: Project, layout: Layout, o: PlanOptions): PlanResult
     b += rect(w, `fill="${cad && w.isNew ? '#fff' : wallFill}" stroke="${cad ? '#333' : wallFill}" stroke-width="${cad ? 1 : 0.5}"`);
     if (cad && w.isNew) b += rect(w, 'fill="url(#hatch)" stroke="#333" stroke-width="1"');
   }
-  for (const c of p.shell.columns) b += rect(c, `fill="${cad ? '#777' : wallFill}"`);
+  for (const c of p.shell.columns) b += rect(c, `fill="${cad ? '#777' : clean ? '#5f656b' : '#463f39'}"`);
   for (const s of p.shell.shafts) b += rect(s, `fill="#fff" stroke="${ink}" stroke-width="1.2"`) + line(s.x, s.y, right(s), bottom(s), `stroke="${ink}"`) + line(right(s), s.y, s.x, bottom(s), `stroke="${ink}"`);
   // 窗
   for (const w of p.shell.windows) {

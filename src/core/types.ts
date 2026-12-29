@@ -186,6 +186,8 @@ export interface Project {
   /** 生活用品放哪裡：使用者自己指定的位置 */
   places?: Record<string, string>;
   base?: BasePlan;
+  /** 通風模擬時各門窗開或關；沒寫就用預設值。不影響配置與圖面 */
+  airing?: Record<string, boolean>;
   shots?: AiShot[];
   updatedAt: string;
 }

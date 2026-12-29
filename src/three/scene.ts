@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Item, Layout, Project, Rect } from '../core/types';
 import { bottom, bounds, faceSize, overlap, right } from '../core/geometry';
+import { COLUMN, DOOR_HEAD, indoorMeta, shellParts } from '../core/indoor';
 import { M, type View } from '../core/views';
 const CUT = 100;
 
@@ -135,7 +136,7 @@ export class HomeScene {
 
     // 牆：門窗處切開，上下補實
     const piece = (r: Rect, h0: number, h1: number, c = '#f3efe8') => { if (h1 - h0 > 0.5) this.walls.push({ m: this.box(r.x, r.y, r.w, r.d, h0, h1, c), h0, h1 }); };
-    const holes = [...p.shell.windows.map(w => ({ r: w as Rect, h0: w.sill, h1: w.head, glass: true })), ...layout.doors.map(d => ({ r: d as Rect, h0: 0, h1: 210, glass: false }))];
+    const holes = [...p.shell.windows.map(w => ({ r: w as Rect, h0: w.sill, h1: w.head, glass: true })), ...layout.doors.map(d => ({ r: d as Rect, h0: 0, h1: DOOR_HEAD, glass: false }))];
     for (const w of p.shell.walls) {
       const hz = w.w >= w.d, a0 = hz ? w.x : w.y, a1 = hz ? right(w) : bottom(w);
       const at = (s: number, e: number): Rect => hz ? { x: s, y: w.y, w: e - s, d: w.d } : { x: w.x, y: s, w: w.w, d: e - s };
@@ -154,7 +155,7 @@ export class HomeScene {
       }
       if (a1 - cur > 0.5) piece(at(cur, a1), 0, H);
     }
-    p.shell.columns.forEach(c => piece(c, 0, H));
+    p.shell.columns.forEach(c => piece(c, 0, H, COLUMN));
     p.shell.shafts.forEach(c => piece(c, 0, H, '#d9d6d0'));
 
     for (const i of layout.items) this.item(i, layout, H);
@@ -224,7 +225,7 @@ export class HomeScene {
       }
       case 'fridge': case 'washer': case 'ac': B(0, 0, W, D, i.z, i.top); if (i.model === 'fridge') B(2, D, W - 4, 0.8, 70, 71.5, '#8a8d90'); break;
       case 'rug': this.box(i.x, i.y, i.w, i.d, 0, 1, c, i); break;
-      case 'plant': this.cyl(i.x + i.w / 2, i.y + i.d / 2, Math.min(i.w, i.d) / 4, 0, 32, '#d7d2ca', i); { const s = new THREE.Mesh(new THREE.SphereGeometry(M(Math.min(i.w, i.d) / 2), 16, 12), this.mat('#7f9a5f')); s.position.set(M(i.x + i.w / 2), M(55), M(i.y + i.d / 2)); s.castShadow = true; this.home.add(s); } break;
+      case 'plant': this.cyl(i.x + i.w / 2, i.y + i.d / 2, Math.min(i.w, i.d) / 4, 0, 32, '#d7d2ca', i); { const s = new THREE.Mesh(new THREE.SphereGeometry(M(Math.min(i.w, i.d) / 2), 16, 12), this.mat('#7f9a5f')); s.position.set(M(i.x + i.w / 2), M(55), M(i.y + i.d / 2)); s.castShadow = true; s.userData.item = i; this.home.add(s); } break;
       case 'hood': B(0, 0, W, D, i.z, i.top); B(W / 2 - 16, 0, 32, 25, i.top, H, '#b9bdbf'); break;
       default: B(0, 0, W, D, i.z, i.top);
     }
@@ -266,6 +267,30 @@ export class HomeScene {
     const p1 = new THREE.Vector3(...v.pos), t1 = new THREE.Vector3(...v.target);
     if (instant || matchMedia('(prefers-reduced-motion: reduce)').matches) { this.anim = null; this.camera.position.copy(p1); this.controls.target.copy(t1); this.controls.update(); this.dirty = true; return; }
     this.anim = { p0: this.camera.position.clone(), t0: this.controls.target.clone(), p1, t1, start: performance.now() };
+  }
+
+  /** 整間房子（含天花板、柱子、家具）匯出成 GLB，給 SnapAero 算室內氣流 */
+  async indoorGlb(p: Project): Promise<Blob> {
+    const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
+    const out = new THREE.Scene(), mats = new Map<string, THREE.MeshStandardMaterial>();
+    const mat = (color: string, opacity = 1) => { const k = color + opacity; let m = mats.get(k); if (!m) mats.set(k, (m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, transparent: opacity < 1, opacity }))); return m; };
+    out.name = 'home'; out.userData = { indoor: indoorMeta(p) };
+    for (const q of shellParts(p)) {
+      const size = q.max.map((v, i) => v - q.min[i]), o = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), mat(q.color, q.glass ? 0.28 : 1));
+      o.position.set((q.min[0] + q.max[0]) / 2, (q.min[1] + q.max[1]) / 2, (q.min[2] + q.max[2]) / 2);
+      o.name = `${q.part}:${q.id}`; o.userData = q.part === 'pane' ? { part: q.part, opening: q.id } : { part: q.part, id: q.id }; out.add(o);
+    }
+    const keep = this.cut; this.setCut(false);
+    for (const s of this.home.children) {
+      const i = s.userData.item as Item | undefined; if (!i || !(s instanceof THREE.Mesh)) continue;
+      const k = s.material as THREE.MeshStandardMaterial, o = new THREE.Mesh(s.geometry, mat(`#${k.color.getHexString()}`, k.opacity));
+      o.position.copy(s.position); o.scale.copy(s.scale);
+      o.name = `item:${i.id}`; o.userData = { part: 'item', item: i.id, name: i.name, model: i.model }; out.add(o);
+    }
+    this.setCut(keep);
+    const buf = (await new GLTFExporter().parseAsync(out, { binary: true })) as ArrayBuffer;
+    mats.forEach(m => m.dispose());
+    return new Blob([buf], { type: 'model/gltf-binary' });
   }
 
   /** 截一張構圖參考圖；不含房名標籤 */

@@ -76,7 +76,7 @@ export function sampleProject(): Project {
         wall('n1', [360, 0, 10, 280], true), wall('n2', [370, 270, 370, 10], true), wall('n3', [360, 440, 10, 220], true), wall('n4', [370, 440, 370, 10], true), wall('n5', [500, 280, 10, 160], true),
       ],
       windows: [{ id: 'w1', ...R([100, -12, 180, 12]), sill: 0, head: 230, balcony: true }, { id: 'w2', ...R([570, -12, 150, 12]), sill: 90, head: 230 }, { id: 'w3', ...R([740, 570, 12, 80]), sill: 90, head: 230 }, { id: 'w4', ...R([740, 372, 12, 50]), sill: 130, head: 220 }],
-      columns: [], shafts: [],
+      columns: [R([700, 0, 40, 50]), R([0, 628, 40, 32]), R([345, 245, 40, 40])], shafts: [],
     },
     rooms: [
       { id: 'living', name: '客廳', kind: 'living', rects: [R([0, 0, 360, 280]), R([0, 280, 360, 55])] },
