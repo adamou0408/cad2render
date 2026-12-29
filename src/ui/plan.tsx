@@ -5,7 +5,8 @@ import { applyOps, diff, flipHinge, lockedIds, nextNo } from '../core/edit';
 import { clone, doorWidth, isHorizontal, opposite, round, today, uid } from '../core/geometry';
 import { drawPlan } from '../draw/plan';
 import { app, useApp, versionLabel } from '../state';
-import { chatPrompt, readProposal, toConstraint, type Proposal } from '../ai';
+import { NoPlan, planSteps, type Plan as AutoPlan, type Program } from '../core/autolayout';
+import { programPrompt, readPrograms, chatPrompt, readProposal, toConstraint, type Proposal } from '../ai';
 import { Confirm, err, Field, Section, Sheet } from './kit';
 
 const MARK: Record<Check['status'], string> = { fail: '不合格', warn: '代價', manual: '待確認', pass: '通過' };
@@ -65,6 +66,7 @@ export function Plan() {
     {item && <ItemPanel i={item} locked={locked.has(item.id)} />}
     {door && <DoorPanel d={door} locked={locked.has(door.id)} />}
 
+    <Auto />
     <Chat />
 
     <Section title="尺寸檢查" hint={`${s.fail} 項不合格，${s.manual} 項待確認，${s.warn} 項代價，${s.pass} 項通過`} action={s.fail ? <button type="button" onClick={fix}>自動挪開</button> : undefined}>
@@ -103,7 +105,7 @@ function DoorPanel({ d, locked }: { d: Door; locked: boolean }) {
   const a = useApp(), hz = isHorizontal(d), at = `dr-${d.id}`;
   const mv = (n: number) => act([{ op: 'door', id: d.id, x: hz ? d.x + n : d.x, y: hz ? d.y : d.y + n }], at);
   return <div class="panel"><header><b>{d.name}</b><small>寬 {round(doorWidth(d))}</small>{locked && <b class="tag">不可動</b>}<span class="grow" /><button type="button" class="ghost" onClick={() => a.select(null)}>完成</button></header>
-    {!locked && <div class="btns"><button type="button" onClick={() => act([{ op: 'door', id: d.id, swing: opposite[d.swing] as Side }])}>換邊開</button><button type="button" onClick={() => act([{ op: 'door', id: d.id, hinge: flipHinge(d.hinge) }])}>換鉸鏈側</button><button type="button" onClick={() => mv(-5)}>{hz ? '往西 5' : '往北 5'}</button><button type="button" onClick={() => mv(5)}>{hz ? '往東 5' : '往南 5'}</button><Confirm ask="確定移除" onYes={() => a.layout(l => { l.doors = l.doors.filter(x => x.id !== d.id); })}>移除</Confirm></div>}
+    {!locked && <div class="btns"><button type="button" onClick={() => act([{ op: 'door', id: d.id, swing: opposite[d.swing] as Side }])}>換邊開</button><button type="button" onClick={() => act([{ op: 'door', id: d.id, hinge: flipHinge(d.hinge) }])}>換鉸鏈側</button>{!d.entrance && <button type="button" onClick={() => a.layout(l => { for (const x of l.doors) { if (x.id === d.id) { x.entrance = true; x.name = '大門'; } else if (x.entrance) { delete x.entrance; x.name = '門'; } } })}>設成大門</button>}<button type="button" onClick={() => mv(-5)}>{hz ? '往西 5' : '往北 5'}</button><button type="button" onClick={() => mv(5)}>{hz ? '往東 5' : '往南 5'}</button><Confirm ask="確定移除" onYes={() => a.layout(l => { l.doors = l.doors.filter(x => x.id !== d.id); })}>移除</Confirm></div>}
     {locked && <p class="hint">「案子」頁的限制裡可以停用這條鎖定。</p>}
   </div>;
 }
@@ -127,6 +129,50 @@ function Add({ close }: { close: () => void }) {
     <label class="field"><span>放在</span><select value={room} onChange={(e: Event) => setRoom((e.target as HTMLSelectElement).value)}>{a.p.rooms.map(r => <option value={r.id} key={r.id}>{r.name}</option>)}</select></label>
     <button type="button" class="primary" onClick={go}>放到圖上</button>
   </Sheet>;
+}
+
+const pause = () => new Promise(r => setTimeout(r, 30));
+
+/** 依需求自動排出 2～3 個方案 */
+function Auto() {
+  const a = useApp(), p = a.p, [busy, setBusy] = useState(''), [keepAll, setKeepAll] = useState(false), [out, setOut] = useState<{ base: Layout; list: AutoPlan[] } | null>(null), [note, setNote] = useState('');
+  const wait = !!p.review && !p.review.done, has = p.draft.items.some(i => i.kind !== 'fixture');
+  const run = async () => {
+    const at = p, list: AutoPlan[] = [];
+    setOut(null); setNote('');
+    try {
+      let programs: Program[] | undefined;
+      if (a.ai) {
+        setBusy('讀需求中…');
+        try { programs = readPrograms(await a.ai.json(programPrompt(p)), p); } catch { /* 改用內建的三個方向 */ }
+        if (!programs?.length) { programs = undefined; setNote('這次沒讀到 AI 的建議，改用內建的三個方向排。'); }
+      }
+      setBusy('排家具中…'); await pause();
+      for (const q of planSteps(at, programs, { keepAll })) { if (app.p.id !== at.id) return; if (q) { list.push(q); setOut({ base: at.draft, list: [...list] }); } setBusy(`排好 ${list.length} 個，繼續試…`); await pause(); }
+      if (!list.length) setNote('排不出沒有「不合格」的方案。可以少放幾樣必要的東西，或先看看門的位置和開門方向。');
+      else if (list.length === 1) setNote('只排得出這一個。空間限制比較大，其他方向都會有不合格的地方。');
+    } catch (e) { a.say(e instanceof NoPlan ? e.message : err(e)); } finally { setBusy(''); }
+  };
+  const stale = out && out.base !== p.draft;
+  return <Section title="自動排配置" hint="照案子裡寫的需求和限制，排出幾個尺寸檢查過得去的方案讓你挑。鎖定的東西和廚衛設備不會動。">
+    {wait ? <p class="note warn">平面是自動描的，還沒核對。先到「案子」的「平面與牆」核對，再來排。</p> : <>
+      {has && <label class="check"><input type="checkbox" checked={keepAll} onChange={() => setKeepAll(!keepAll)} />保留現在的家具，只補缺的</label>}
+      <button type="button" class={has ? '' : 'primary'} disabled={!!busy} onClick={() => void run()}>{busy || (has ? '重新排幾個方案' : '排 3 個方案')}</button></>}
+    {note && <p class="note">{note}</p>}
+    {stale && !busy && <p class="note warn">這段期間圖又改過了，請重新排一次。</p>}
+    {!stale && out?.list.map((q, k) => <PlanCard key={k} q={q} pick={() => { a.update(z => { z.draft = clone(q.layout); }); setOut(null); a.say(`換成「${q.title}」了，不滿意可以復原`); }} />)}
+  </Section>;
+}
+
+function PlanCard({ q, pick }: { q: AutoPlan; pick: () => void }) {
+  const p = useApp().p, svg = useMemo(() => drawPlan(p, q.layout, { style: 'clean', version: '', date: '', bare: true }).svg, [q]);
+  const c = useMemo(() => runChecks(p, q.layout), [q]), costs = costsOf(c.filter(k => k.status === 'warn')), old = costsOf(c.filter(k => k.status === 'fail'));
+  return <div class="option"><b>{q.title}</b><p>{q.why}</p><Svg html={svg} label={q.title} />
+    {!!q.missing.length && <p class="note warn">放不下：{q.missing.join('、')}</p>}
+    {!!old.length && <p class="note warn">格局本來就有、換家具解決不了：{old.join('、')}</p>}
+    <p class="hint">{costs.length ? `代價 ${costs.length} 項` : '沒有代價項目'}</p>
+    {!!costs.length && <ul>{costs.slice(0, 5).map(c => <li key={c}>{c}</li>)}</ul>}
+    <div class="btns"><button type="button" class="primary" onClick={pick}>選這個</button></div></div>;
 }
 
 function Chat() {

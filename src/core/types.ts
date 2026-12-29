@@ -186,6 +186,8 @@ export interface Project {
   /** 生活用品放哪裡：使用者自己指定的位置 */
   places?: Record<string, string>;
   base?: BasePlan;
+  /** 自動描圖後要人核對的事；核對完才拿來排配置 */
+  review?: { at: string; done: boolean; notes: { text: string; ok: boolean }[] };
   shots?: AiShot[];
   updatedAt: string;
 }

@@ -92,3 +92,30 @@ describe('數量與生活用品', () => {
   });
   it('兩個家的比較表欄位一致', () => expect(homeStats(p).map(x => x[0])).toEqual(homeStats({ ...p, rooms: [] }).map(x => x[0])));
 });
+
+describe('別人的案子也要檢查得到', () => {
+  const add = (name: string, model: 'box' | 'tv' = 'box', x = 420, y = 200) => edit({ op: 'add', item: { id: 'n1', name, kind: 'furniture', model, x, y, w: 60, d: 50, z: 0, top: 60 } });
+  const ban = (subject: string) => ({ ...p, constraints: [{ id: 'b', type: 'ban' as const, subject, quote: subject, date: '', active: true }] });
+  it('「不要」不限於固定幾個詞', () => {
+    expect(find('ban-b', add('獨立浴缸'), ban('不要浴缸'))!.status).toBe('fail');
+    expect(find('ban-b', add('貓跳台'), ban('家裡不要貓跳台'))!.status).toBe('fail');
+    expect(find('ban-b', p.draft, ban('不要浴缸'))).toBeUndefined();
+  });
+  it('寫了房間名稱就只管那一間', () => {
+    expect(find('ban-b', p.draft, ban('主臥不要電視'))).toBeUndefined();
+    expect(find('ban-b', add('電視', 'tv'), ban('主臥不要電視'))!.targets).toEqual(['n1']);
+  });
+  it('看不懂的條件會請人確認，不會默默略過', () => {
+    expect(find('banq-b', p.draft, ban('不要太暗'))!.status).toBe('manual');
+    expect(find('banq-b', p.draft, ban('床頭上方不做櫃'))!.status).toBe('manual');
+  });
+  it('L 型走道每一段都檢查', () => {
+    const L = (w: number) => ({ ...p, rooms: [{ id: 'h', name: '走道', kind: 'hall' as const, rects: [{ x: 0, y: 0, w: 400, d: 100 }, { x: 300, y: 100, w, d: 200 }] }] });
+    expect(find('hall-h', { items: [], doors: [], sections: [] }, L(70))!.status).toBe('fail');
+    expect(find('hall-h', { items: [], doors: [], sections: [] }, L(100))!.status).toBe('pass');
+  });
+  it('一條走道拆成兩塊來框，寬度不會被算成一半', () => {
+    const q = { ...p, rooms: [{ id: 'h', name: '走道', kind: 'hall' as const, rects: [{ x: 0, y: 0, w: 400, d: 50 }, { x: 0, y: 50, w: 400, d: 50 }] }] };
+    expect(find('hall-h', { items: [], doors: [], sections: [] }, q)!.detail).toContain('100');
+  });
+});
