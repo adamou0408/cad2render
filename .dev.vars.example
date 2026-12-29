@@ -3,3 +3,7 @@ DEV=1
 AUTH_SECRET=本機隨便一串夠長的字就好
 ANTHROPIC_API_KEY=
 RESEND_API_KEY=
+# 寄件地址，網域要先在 Resend 驗證過
+MAIL_FROM=
+# 測試期可以登入的 Email，逗號分開；* 代表全部開放。本機 DEV=1 時不檢查
+ALLOW_EMAILS=

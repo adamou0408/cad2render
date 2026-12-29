@@ -28,7 +28,7 @@ const tables = ['shares', 'usage', 'projects', 'invites', 'members', 'studios', 
 
 beforeAll(async () => {
   px = await getPlatformProxy<Env>({ configPath: 'wrangler.jsonc', persist: false });
-  env = { ...px.env, DEV: '1', AUTH_SECRET: 'test-secret-0123456789', ANTHROPIC_API_KEY: '', RESEND_API_KEY: '' };
+  env = { ...px.env, DEV: '1', AUTH_SECRET: 'test-secret-0123456789', ANTHROPIC_API_KEY: '', RESEND_API_KEY: '', MAIL_FROM: '', ALLOW_EMAILS: '' };
   for (const q of readFileSync('server/migrations/0001_init.sql', 'utf8').replace(/^--.*$/gm, '').split(';').map(s => s.trim()).filter(Boolean)) await env.DB.prepare(q).run();
   const log = console.log; console.log = (...a: unknown[]) => { const m = /^登入碼 \S+ (\d{6})$/.exec(String(a[0])); if (m) codes.push(m[1]); else log(...a); };
 }, 30000);
@@ -61,6 +61,12 @@ describe('登入', () => {
   it('資料庫裡看不到登入碼和 cookie 原文', async () => {
     const w = await signIn('a@x.tw'); const s = await env.DB.prepare('SELECT hash FROM sessions').first<{ hash: string }>(); expect(w.cookie).not.toContain(s!.hash);
   });
+});
+
+it('測試期只有名單上和被邀請的人能登入', async () => {
+  const a = await boss(); await hit('POST', '/api/invites', { who: a, json: { email: 'b@x.tw' } });
+  const was = env; env = { ...env, DEV: '', ALLOW_EMAILS: 'boss@x.tw' } as Env; const ask1 = async (email: string) => (await hit('POST', '/api/code', { json: { email } })).status;
+  try { expect(await ask1('stranger@x.tw')).toBe(403); for (const e of ['Boss@x.tw', 'a@x.tw', 'b@x.tw']) expect(await ask1(e)).toBe(503); env = { ...env, ALLOW_EMAILS: '' }; expect(await ask1('boss@x.tw')).toBe(403); } finally { env = was; }
 });
 
 describe('工作室隔離', () => {

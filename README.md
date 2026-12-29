@@ -33,7 +33,7 @@ cp .dev.vars.example .dev.vars   # 填 AUTH_SECRET；AI 要用時再填 ANTHROPI
 npm run dev:saas                 # 登入碼會印在終端機，不寄信
 ```
 
-金鑰一律用 `wrangler secret put` 設定，不寫進 `wrangler.jsonc`。正式環境不要設 `DEV`。存檔時會比對版本，別人先改過就會提示，不會互相蓋掉。
+金鑰一律用 `wrangler secret put` 設定，不寫進 `wrangler.jsonc`。正式環境不要設 `DEV`。測試期只有 `ALLOW_EMAILS` 名單上和被工作室邀請的人能登入。存檔時會比對版本，別人先改過就會提示，不會互相蓋掉。
 
 ## 還沒做
 

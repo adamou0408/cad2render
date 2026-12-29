@@ -15,9 +15,18 @@ async function send(env: Env, to: string, code: string) {
   if (!r.ok) { console.error(JSON.stringify({ at: 'mail', status: r.status })); throw new Fail(502, 'mail', '登入信寄不出去，請再試一次'); }
 }
 
+/** 測試期只開放名單上的 Email，和被工作室邀請的人。沒設定名單就誰都不能登入；* 代表全部開放 */
+async function admitted(env: Env, email: string, now: number) {
+  const list = (env.ALLOW_EMAILS ?? '').toLowerCase().split(/[\s,;]+/).filter(Boolean);
+  if (env.DEV === '1' || list.includes('*') || list.includes(email)) return;
+  if (await env.DB.prepare('SELECT 1 FROM invites WHERE email = ?1 AND expires_at > ?2 UNION SELECT 1 FROM members m JOIN users u ON u.id = m.user_id WHERE u.email = ?1').bind(email, now).first()) return;
+  throw new Fail(403, 'closed', '目前是測試版，只開放受邀的 Email');
+}
+
 export async function askCode(req: Request, env: Env, now: number) {
   const email = mailOf((await input(req)).email), ip = req.headers.get('cf-connecting-ip') ?? 'local';
   await throttle(env.DB, `ip:${await mac(env.AUTH_SECRET, ip)}`, 20, 3600, now);
+  await admitted(env, email, now);
   await throttle(env.DB, `code:${email}`, 5, 3600, now);
   // 6 位數，去掉取餘數造成的偏差
   let n: number; do { n = crypto.getRandomValues(new Uint32Array(1))[0]; } while (n >= 4_294_000_000);
