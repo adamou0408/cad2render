@@ -79,11 +79,15 @@ export function runChecks(p: Ctx, layout: Layout): Check[] {
 
   // ── 走道 ──
   for (const hall of rooms.filter(r => r.kind === 'hall')) {
-    const r = hall.rects[0], hz = isHorizontal(r);
-    const inside = blockers(layout, []).filter(i => overlap(i, r));
-    let min = Math.min(r.w, r.d);
-    for (const i of inside) { const o = overlap(i, r)!; min = Math.min(min, Math.min(r.w, r.d) - (hz ? o.d : o.w)); }
-    add(`hall-${hall.id}`, '走道', `${hall.name}淨寬 ≥ 90（底線 80）`, min >= 90 ? 'pass' : min >= 80 ? 'warn' : 'fail', `淨寬 ${round(min)}`, inside.map(i => i.id));
+    const legs = hallLegs(hall.rects), r = legs[0].r, hz = legs[0].hz;
+    const inside: Item[] = [];
+    let min = Infinity;
+    for (const leg of legs) {
+      let net = leg.width;
+      for (const i of blockers(layout, [])) { const o = overlap(i, leg.r); if (o) { inside.push(i); net = Math.min(net, leg.width - (leg.hz ? o.d : o.w)); } }
+      min = Math.min(min, net);
+    }
+    add(`hall-${hall.id}`, '走道', `${hall.name}淨寬 ≥ 90（底線 80）`, min >= 90 ? 'pass' : min >= 80 ? 'warn' : 'fail', `${legs.length > 1 ? `${legs.length} 段裡最窄 ` : '淨寬 '}${round(min)}`, [...new Set(inside.map(i => i.id))]);
     // 入口：走道兩端往外 60 公分內，被櫃體或牆縮窄多少
     const ends: Rect[] = hz ? [{ x: r.x - 60, y: r.y, w: 60, d: r.d }, { x: right(r), y: r.y, w: 60, d: r.d }] : [{ x: r.x, y: r.y - 60, w: r.w, d: 60 }, { x: r.x, y: bottom(r), w: r.w, d: 60 }];
     const open = ends.filter(e => coverage(e, roomRects) > 0.95);
@@ -229,8 +233,9 @@ export function runChecks(p: Ctx, layout: Layout): Check[] {
 
   // ── 限制 ──
   for (const c of p.constraints.filter(c => c.active && c.type === 'ban')) {
-    const hit = bannedItems(c, items);
+    const hit = bannedItems(c, items, rooms);
     if (hit.length) add(`ban-${c.id}`, '限制', `違反：${c.subject}`, 'fail', `${hit.map(i => i.name).join('、')}（原話：${c.quote}）`, hit.map(i => i.id));
+    else if (!banTerms(c.subject).some(knownThing)) manual(`banq-${c.id}`, '限制', `不要：${c.subject}`, '這條沒辦法自動檢查，要自己看圖確認');
   }
   return out;
 }
@@ -268,10 +273,61 @@ function edgeGap(i: Item, d: Door): number | null {
   return i.y >= bottom(d) ? i.y - bottom(d) : d.y >= bottom(i) ? d.y - bottom(i) : 0;
 }
 
-/** 「不要」的東西出現在圖上 */
-export function bannedItems(c: Constraint, items: Item[]): Item[] {
-  const words = ['中島', '洗碗機', '夾層', '閣樓', '床頭櫃', '床尾櫃', '化妝櫃', '推拉門'].filter(w => c.subject.includes(w));
-  return items.filter(i => words.some(w => i.name.includes(w)));
+/** 走道拆成幾段，各段的行進方向與淨寬。轉折的那一段，寬度是沿著交界邊的那個方向。 */
+export function hallLegs(rects: Rect[]): { r: Rect; hz: boolean; width: number }[] {
+  // 先把共用整條邊的矩形併成一塊，免得一條走道被切成兩條窄的
+  const list = rects.map(r => ({ ...r }));
+  for (let again = true; again;) {
+    again = false;
+    for (let a = 0; a < list.length && !again; a++) for (let b = a + 1; b < list.length && !again; b++) {
+      const p = list[a], q = list[b], near = (m: number, n: number) => Math.abs(m - n) < 1;
+      const beside = near(p.y, q.y) && near(p.d, q.d) && (near(right(p), q.x) || near(right(q), p.x));
+      const stacked = near(p.x, q.x) && near(p.w, q.w) && (near(bottom(p), q.y) || near(bottom(q), p.y));
+      if (!beside && !stacked) continue;
+      const x = Math.min(p.x, q.x), y = Math.min(p.y, q.y);
+      list[a] = { x, y, w: Math.max(right(p), right(q)) - x, d: Math.max(bottom(p), bottom(q)) - y };
+      list.splice(b, 1); again = true;
+    }
+  }
+  const main = list[0], out = [{ r: main, hz: isHorizontal(main), width: Math.min(main.w, main.d) }];
+  for (const r of list.slice(1)) {
+    let hz = isHorizontal(r), width = Math.min(r.w, r.d);
+    for (const q of list) {
+      if (q === r) continue;
+      const o = overlap(grow(r, 1), q); if (!o) continue;
+      const alongX = o.w >= o.d, shared = Math.max(o.w, o.d);
+      if (shared < 20) continue;
+      hz = !alongX; width = Math.min(alongX ? r.w : r.d, shared); break;
+    }
+    out.push({ r, hz, width });
+  }
+  return out;
+}
+
+const THINGS = ['中島', '洗碗機', '夾層', '閣樓', '床頭櫃', '床尾櫃', '化妝櫃', '推拉門', '浴缸', '電視', '電視櫃', '沙發', '茶几', '餐桌', '餐椅', '吧台', '書桌', '書櫃', '衣櫃', '高櫃', '吊櫃', '鞋櫃', '收納櫃', '展示櫃', '電器櫃', '櫃子', '架高床', '上下鋪', '雙人床', '單人床', '掀床', '地毯', '洗衣機', '烘衣機', '冰箱', '淋浴', '植栽', '梳妝台', '屏風', '跑步機', '鋼琴', '床', '櫃'];
+const knownThing = (t: string) => THINGS.includes(t);
+
+/** 從「不要」的句子抓出東西的名稱，例如「主臥不要電視、也不要浴缸」→ 電視、浴缸 */
+export function banTerms(subject: string): string[] {
+  // 「床頭上方不做櫃」這種有指定位置的，不能當成全室禁止，改請人確認
+  if (/上方|下方|上面|下面|旁|前面|後面|對面|窗邊|門口|之間/.test(subject)) return [];
+  const out = THINGS.filter(t => t.length > 1 && subject.includes(t));
+  // 較長的詞已經涵蓋的就不重複（電視櫃 → 不連電視一起禁）
+  const kept = out.filter(t => !out.some(o => o !== t && o.includes(t) && !subject.split(o).join('').includes(t)));
+  for (const part of subject.split(/[、，,。；;\s]|和|或|跟|以及/)) {
+    const t = part.replace(/^.*?(?:不要再|不要有|不要放|不要做|不想要|不需要|不要|不做|不放|別放|別做|拿掉|禁止)/, '').replace(/^(?:任何|有|放|做|再)/, '').replace(/(?:了|喔|啦|吧)$/, '').trim();
+    if (t.length >= 1 && t.length <= 8 && !kept.some(k => t.includes(k))) kept.push(t);
+  }
+  return kept;
+}
+
+/** 「不要」的東西出現在圖上。句子裡有寫房間名稱時，只看那個房間。 */
+export function bannedItems(c: Pick<Constraint, 'subject'>, items: Item[], rooms: Room[] = []): Item[] {
+  const terms = banTerms(c.subject), named = rooms.filter(r => r.name.length > 1 && c.subject.includes(r.name));
+  return items.filter(i => {
+    if (named.length && !named.some(r => r.id === roomOf(i, rooms)?.id)) return false;
+    return terms.some(t => (t === '床' ? isBed(i) : t === '櫃' || t === '櫃子' ? i.kind === 'cabinet' : i.name.includes(t)) || (t === '電視' && i.model === 'tv') || (t === '淋浴' && i.model === 'shower'));
+  });
 }
 
 export const summary = (checks: Check[]) => ({

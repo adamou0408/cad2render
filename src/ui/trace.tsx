@@ -4,8 +4,11 @@ import { bottom, isHorizontal, overlap, right, round, uid } from '../core/geomet
 import { app, useApp } from '../state';
 import { MEP } from '../draw/plan';
 import { images } from '../platform';
-import { shrink } from '../render';
-import { err, Field, Pick, Sheet, Tabs } from './kit';
+import { SAAS } from '../server';
+import { grayOf, shrink } from '../render';
+import { readTrace, applyTrace, buildTrace, rescale } from '../core/tracing';
+import { tracePrompt } from '../ai';
+import { Confirm, err, Field, Pick, Sheet, Tabs } from './kit';
 
 type Tool = 'scale' | 'wall' | 'window' | 'door' | 'room' | 'column' | 'mep' | 'erase';
 const TOOLS: [Tool, string][] = [['scale', '校正比例'], ['wall', '牆'], ['window', '窗'], ['door', '門'], ['room', '房間'], ['column', '柱'], ['mep', '機電點'], ['erase', '擦掉']];
@@ -101,16 +104,38 @@ export function Trace({ close }: { close: () => void }) {
   };
   const calibrate = () => {
     const n = Number(cm); if (!b || !ends || ends.length < 2 || !(n > 0)) return a.say('點兩個端點，再輸入公分數');
-    const have = Math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]); if (have < 1) return a.say('兩點太近');
-    a.update(q => { const s = b.scale * (n / have); q.base = { ...b, scale: s, ox: b.ox, oy: b.oy }; });
+    const fit = !!rv && !rv.done && !p.draft.items.length, have = Math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]); if (have < 1) return a.say('兩點太近');
+    a.update(q => { const s = b.scale * (n / have); q.base = { ...b, scale: s, ox: b.ox, oy: b.oy }; if (fit) rescale(q, n / have); });
     setEnds(null); setCm(''); setTool('wall');
-    if (walls.length) a.say('比例改了，先前描的牆不會跟著縮放，請對一下');
+    if (fit) a.say('比例改好了，描好的牆和房間一起縮放了'); else if (walls.length) a.say('比例改了，先前描的牆不會跟著縮放，請對一下');
   };
+  const [busy, setBusy] = useState(false), rv = p.review;
+  const auto = async () => {
+    if (!b || !a.ai || busy) return;
+    setBusy(true);
+    try {
+      const f = await images.get(key); if (!f) throw new Error('這台裝置上沒有底圖，請重新上傳');
+      const id = p.id, said = readTrace(await a.ai.json(tracePrompt, [f]));
+      if (said.walls.length < 4 || !said.rooms.length) throw new Error('這張圖讀不出牆和房間。換一張正面、清楚的平面圖，或用下面的工具自己描');
+      const t = buildTrace(said, { w: b.w, h: b.h }, await grayOf(f), b.scale);
+      if (app.p.id !== id) return;
+      a.update(q => { applyTrace(q, t); q.review!.at = new Date().toISOString(); });
+      setTool(t.scaled ? 'wall' : 'scale'); setPt(null); setEnds(null);
+    } catch (e) { a.say(err(e)); }
+    setBusy(false);
+  };
+  const left = rv?.notes.filter(n => !n.ok).length ?? 0;
   const mark = (q: [number, number], c: string) => <circle cx={q[0]} cy={q[1]} r={unit * 4} fill={c} stroke="#fff" stroke-width={unit} />;
   return <Sheet title="平面描圖" onClose={close} wide>
     <div class="btns"><Pick label={b ? '換底圖' : '上傳平面圖'} primary={!b} onPick={upload} /><button type="button" disabled={!a.canUndo} onClick={() => a.undo()}>復原</button>
       <button type="button" onClick={() => setZoom(zoom >= 4 ? 1 : zoom * 2)}>放大 {zoom}×</button></div>
-    {b && !img && <p class="note warn">底圖只存在當初上傳的那台裝置；描好的牆都還在。</p>}
+    {b && a.ai?.canSee && <div class="btns">{walls.length ? <Confirm ask="會換掉目前的牆、門窗、房間和家具，確定" onYes={() => void auto()}>{busy ? '讀圖中…' : '重新自動描圖'}</Confirm> : <button type="button" class="primary" disabled={busy} onClick={() => void auto()}>{busy ? '讀圖中，通常要一兩分鐘…' : '自動描圖'}</button>}</div>}
+    {b && !a.ai && a.aiReady && !walls.length && <p class="note">自動描圖要在 Claude 裡打開這一頁才能用，這裡可以用下面的工具自己描。</p>}
+    {rv && !rv.done && <div class="panel plain review"><b>自動描好了，請核對</b>
+      <p class="hint">深色是描出來的牆，疊在原圖上。對一下牆有沒有蓋準、門窗有沒有漏，錯的擦掉重畫。</p>
+      {rv.notes.map((n, i) => <label class="check" key={i}><input type="checkbox" checked={n.ok} onChange={() => a.update(q => { q.review!.notes[i].ok = !n.ok; })} />{n.text}</label>)}
+      <button type="button" class="primary" disabled={!!left} onClick={() => { a.update(q => { q.review!.done = true; }); a.say('核對好了，可以到「配置」頁自動排家具'); }}>{left ? `還有 ${left} 件要看` : '都核對過了'}</button></div>}
+    {b && !img && <p class="note warn">{SAAS ? '底圖讀不到，描好的牆都還在。' : '底圖只存在當初上傳的那台裝置；描好的牆都還在。'}</p>}
     <Tabs label="描圖工具" value={tool} options={TOOLS} onChange={t => { setTool(t); setPt(null); setEnds(null); }} />
     <p class="hint">{HELP[tool]}</p>
     <div class="trace"><svg ref={svg} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.d}`} style={{ width: `${zoom * 100}%` }} onClick={tap}>

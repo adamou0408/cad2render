@@ -1,4 +1,5 @@
 import type { Project, Version } from './core/types';
+import { SAAS, serverAi, serverImages, serverStore } from './server';
 
 /** claude.ai artifact 的能力；單獨開啟時沒有，改用瀏覽器本機儲存。 */
 type Snap = { exists: boolean; data(): Record<string, unknown> | undefined; metadata?: { fromCache?: boolean }; id?: string };
@@ -80,6 +81,7 @@ function cloud(db: Db, uid: string): Store {
 }
 
 export async function openStore(): Promise<Store> {
+  if (SAAS) return serverStore();
   if (!hosted()) return local;
   const [db, user] = await Promise.all([use<Db>('db'), use<{ id(): Promise<string | null> }>('user')]);
   const uid = db && user ? await user.id() : null;
@@ -101,19 +103,22 @@ export const images = {
   /** 隨頁面附上的圖；裝置上沒有存過才用 */
   seed(k: string, dataUrl: string) { seeds.set(k, dataUrl); },
   async put(k: string, b: Blob) {
+    if (SAAS) { await serverImages.put(k, b); mem.set(k, b); return true; }
     mem.set(k, b);
     const d = await openIdb(); if (!d) return false;
     const buf = await b.arrayBuffer();
     return new Promise<boolean>(res => { const t = d.transaction('img', 'readwrite'); t.objectStore('img').put({ buf, type: b.type }, k); t.oncomplete = () => res(true); t.onerror = t.onabort = () => res(false); });
   },
   async get(k: string): Promise<Blob | null> {
+    // 同事可能換過圖，每次都跟伺服器拿
+    if (SAAS) { try { return await serverImages.get(k); } catch { return mem.get(k) ?? null; } }
     if (mem.has(k)) return mem.get(k)!;
     const s = seeds.get(k);
     if (s) { const [h, body] = s.split(','), bin = atob(body); const b = new Blob([Uint8Array.from(bin, c => c.charCodeAt(0))], { type: /data:([^;]+)/.exec(h)?.[1] }); mem.set(k, b); return b; }
     const d = await openIdb(); if (!d) return null;
     return new Promise(res => { const r = d.transaction('img').objectStore('img').get(k); r.onsuccess = () => { const v = r.result as { buf: ArrayBuffer; type: string } | undefined; const b = v ? new Blob([v.buf], { type: v.type }) : null; if (b) mem.set(k, b); res(b); }; r.onerror = () => res(null); });
   },
-  async del(k: string) { mem.delete(k); seeds.delete(k); const d = await openIdb(); d?.transaction('img', 'readwrite').objectStore('img').delete(k); },
+  async del(k: string) { mem.delete(k); if (SAAS) return serverImages.del(k); seeds.delete(k); const d = await openIdb(); d?.transaction('img', 'readwrite').objectStore('img').delete(k); },
 };
 
 // ── 下載 ──
@@ -133,6 +138,7 @@ export async function saveFile(filename: string, data: Blob): Promise<boolean> {
 export interface Ai { json<T>(prompt: string, images?: Blob[]): Promise<T>; search<T>(prompt: string): Promise<T>; canSee: boolean; canSearch: boolean }
 const AI_ERR: Record<string, string> = { not_granted: '還沒有允許這一頁使用 Claude', rate_limited: '用量到上限了，過一陣子再試' };
 export async function openAi(): Promise<Ai | null> {
+  if (SAAS) return serverAi;
   const s = await use<Sample>('sample');
   if (!s) return null;
   let l: { images?: unknown; webSearch?: unknown } = {};

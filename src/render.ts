@@ -22,6 +22,15 @@ export async function shrink(b: Blob, max = 1600): Promise<{ blob: Blob; w: numb
   return { blob: await toBlob(c, 'image/jpeg', 0.88), w, h };
 }
 
+/** 讀成灰階，給自動描圖對線用 */
+export async function grayOf(b: Blob): Promise<{ w: number; h: number; data: Uint8Array }> {
+  const i = await blobImage(b), w = i.naturalWidth, h = i.naturalHeight, [, g] = canvas(w, h);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(i, 0, 0);
+  const d = g.getImageData(0, 0, w, h).data, data = new Uint8Array(w * h);
+  for (let k = 0; k < data.length; k++) data[k] = (d[k * 4] * 299 + d[k * 4 + 1] * 587 + d[k * 4 + 2] * 114) / 1000;
+  return { w, h, data };
+}
+
 /** 裁掉四周的黑邊 */
 function trimBlack(i: HTMLImageElement) {
   const w = i.naturalWidth, h = i.naturalHeight, k = 200 / Math.max(w, h), [c, g] = canvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));

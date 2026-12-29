@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cad2render",
+  "main": "server/index.ts",
+  "compatibility_date": "2026-12-29",
+  "compatibility_flags": ["nodejs_compat"],
+  "tsconfig": "server/tsconfig.json",
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "assets": { "directory": "dist-saas", "binding": "ASSETS", "run_worker_first": ["/api/*", "/s/*"], "not_found_handling": "single-page-application" },
+  // 測試版的資料庫；id 不是金鑰，本機開發不會連到它
+  "d1_databases": [{ "binding": "DB", "database_name": "cad2render", "database_id": "eac128c4-f2d2-41e8-a06f-7081433d4291", "migrations_dir": "server/migrations" }],
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "cad2render-images" }],
+  // DEV 只在本機的 .dev.vars 設成 1：登入碼會印在終端機，不寄信
+  "vars": { "DEV": "" },
+  "secrets": { "required": ["AUTH_SECRET", "ANTHROPIC_API_KEY", "RESEND_API_KEY", "MAIL_FROM", "ALLOW_EMAILS"] }
+}
