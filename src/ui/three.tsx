@@ -3,6 +3,7 @@ import type { AiShot, Item } from '../core/types';
 import { round, sizeLabel, uid } from '../core/geometry';
 import { describeRoom, makeViews, type View } from '../core/views';
 import { fixPrompt, LIGHTS, scenePrompt, shotFile, type Light } from '../core/prompt';
+import { leakyRooms, openingsOf } from '../core/indoor';
 import { drawPlan } from '../draw/plan';
 import { HomeScene } from '../three/scene';
 import { app, useApp, versionLabel } from '../state';
@@ -32,6 +33,7 @@ export function Three() {
     <div class="chips scroll">{views.map(x => <button type="button" key={x.id} aria-pressed={x.id === v.id} onClick={() => go(x)}>{x.name}</button>)}</div>
     <div class="btns"><button type="button" aria-pressed={cut} onClick={() => { sc.current?.setCut(!cut); setCut(!cut); }}>{cut ? '看完整牆高' : '切到腰高'}</button>
       {hit ? <p class="hint grow"><b>{hit.name}</b> {sizeLabel(hit)}，高 {round(hit.z) ? `${round(hit.z)}–` : ''}{round(hit.top)}</p> : <p class="hint grow">點家具看尺寸。</p>}</div>
+    <Airing scene={sc} />
     <Prompt v={v} scene={sc} />
     <Shots v={v} scene={sc} views={views} />
     <Tour />
@@ -40,6 +42,27 @@ export function Three() {
 
 type SceneRef = { current: HomeScene | null };
 const spaceOf = (v: View) => v.name.replace('（人眼）', '');
+
+/** 門窗開關與匯出給 SnapAero 的室內模型 */
+function Airing({ scene }: { scene: SceneRef }) {
+  const a = useApp(), p = a.p, [busy, setBusy] = useState(false);
+  const list = useMemo(() => openingsOf(p), [p]), leaks = useMemo(() => leakyRooms(p), [p]);
+  if (!p.rooms.length || !list.length) return null;
+  const set = (id: string, v: boolean) => a.update(q => { q.airing = { ...q.airing, [id]: v }; }, `air-${id}`);
+  const run = async () => {
+    setBusy(true);
+    try { if (await saveFile(`indoor-${versionLabel(p).file}.glb`, await scene.current!.indoorGlb(p))) a.say('已匯出，到 SnapAero 打開這個檔案'); } catch (e) { a.say(err(e)); }
+    setBusy(false);
+  };
+  const cols = p.shell.columns.length;
+  return <Section title="室內通風模擬" hint={`先選打開哪些門窗，再匯出到 SnapAero。檔案包含天花板、家具和${cols ? ` ${cols} 根柱子` : '牆'}。`}>
+    {!cols && <p class="note">這個案子還沒有柱子。到「案子」的「平面與牆」選「柱」，點兩個對角就能加上。</p>}
+    {!!leaks.length && <p class="note warn">{leaks.join('、')}的牆沒有完全接起來，門窗全關也會漏風。到「平面與牆」補上缺口再匯出。</p>}
+    <div class="chips" role="group" aria-label="打開的門窗">{list.map(o => <button type="button" key={o.id} aria-pressed={o.open} onClick={() => set(o.id, !o.open)}>{o.name}：{o.open ? '開' : '關'}</button>)}</div>
+    <p class="hint">窗戶以橫拉窗計算，打開時通風面積是一半。</p>
+    <button type="button" class="primary" disabled={busy} onClick={run}>{busy ? '匯出中…' : '匯出室內模型（GLB）'}</button>
+  </Section>;
+}
 
 function Prompt({ v, scene }: { v: View; scene: SceneRef }) {
   const a = useApp(), p = a.p, [light, setLight] = useState<Light>('day'), [text, setText] = useState(''), [ref, setRef] = useState<Blob | null>(null), [plan, setPlan] = useState<Blob | null>(null), [busy, setBusy] = useState(false);

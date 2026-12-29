@@ -16,6 +16,7 @@ npm run build    # 產出單一檔案 dist/index.html
 - `src/core`：資料模型、幾何、尺寸檢查、修改與差異、預算、視角、提示詞。純函式，不碰畫面。
 - `src/draw`：平面、立面、收納、剖面的 SVG。標籤會自動避開彼此。
 - `src/three`：由配置資料產生 3D。
+- `src/core/indoor.ts`：給 SnapAero 室內氣流模擬的牆、柱、天花板與門窗開口。「3D」頁可以匯出成 GLB。
 - `src/ui`：畫面。`src/platform.ts` 是儲存、下載與 Claude 的接口。
 
 單位一律公分，x 往東、y 往南，原點在室內西北角，高度以完成面 FL = 0。
